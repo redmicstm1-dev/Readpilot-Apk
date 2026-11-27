@@ -93,20 +93,20 @@ class ReadPilotAccessibilityService : AccessibilityService(), TextToSpeech.OnIni
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
         if (event.packageName?.toString() == packageName) return
+        if (event.eventType != AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED) return
+        if (event.toIndex <= event.fromIndex) return
 
-        if (event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED) {
-            val sourceText = event.source?.text?.toString()
-                ?: event.text?.joinToString(" ")?.takeIf { it.isNotBlank() }
+        val sourceText = event.source?.text?.toString()
+            ?: event.text?.joinToString(" ")?.takeIf { it.isNotBlank() }
 
-            if (!sourceText.isNullOrBlank()) {
-                val start = event.fromIndex.coerceIn(0, sourceText.length)
-                val end = event.toIndex.coerceIn(0, sourceText.length)
-                if (end > start) {
-                    val slice = sourceText.substring(start, end).trim()
-                    if (slice.length > 2) {
-                        updateCapturedSelection(slice)
-                        return
-                    }
+        if (!sourceText.isNullOrBlank()) {
+            val start = event.fromIndex.coerceIn(0, sourceText.length)
+            val end = event.toIndex.coerceIn(0, sourceText.length)
+            if (end > start) {
+                val slice = sourceText.substring(start, end).trim()
+                if (slice.length > 2) {
+                    updateCapturedSelection(slice)
+                    return
                 }
             }
         }
