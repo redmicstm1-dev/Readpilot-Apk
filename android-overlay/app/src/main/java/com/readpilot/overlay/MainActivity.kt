@@ -17,6 +17,8 @@ import androidx.appcompat.app.AppCompatActivity
 
 class MainActivity : AppCompatActivity() {
 
+    private lateinit var statusHint: TextView
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -96,12 +98,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        val statusHint = TextView(this).apply {
-            text = if (isAccessibilityServiceEnabled()) {
-                "Status: Accessibility service is enabled."
-            } else {
-                "Status: Turn on ReadPilot Floating Bubble under Accessibility > Installed apps."
-            }
+        statusHint = TextView(this).apply {
             textSize = 12f
             gravity = Gravity.CENTER
             setTextColor(Color.parseColor("#52525B"))
@@ -110,6 +107,7 @@ class MainActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(16) }
         }
+        updateStatusText()
 
         root.addView(title)
         root.addView(subtitle)
@@ -124,7 +122,15 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        recreate()
+        updateStatusText()
+    }
+
+    private fun updateStatusText() {
+        statusHint.text = if (isAccessibilityServiceEnabled()) {
+            "Status: Accessibility service is enabled."
+        } else {
+            "Status: Turn on ReadPilot Floating Bubble under Accessibility > Installed apps."
+        }
     }
 
     private fun isAccessibilityServiceEnabled(): Boolean {
