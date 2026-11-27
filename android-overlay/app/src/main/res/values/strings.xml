@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">ReadPilot Bubble</string>
+    <string name="accessibility_service_label">ReadPilot Floating Bubble</string>
+    <string name="accessibility_service_description">Detects highlighted text on screen so you can listen aloud or draft a human reply from a floating bubble.</string>
+</resources>
