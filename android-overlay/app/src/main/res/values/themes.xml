@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.ReadPilotOverlay" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">#E15A32</item>
+        <item name="android:colorBackground">#FAF9F6</item>
+    </style>
+</resources>
