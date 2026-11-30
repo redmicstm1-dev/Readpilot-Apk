@@ -15,6 +15,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
@@ -149,13 +150,54 @@ class FloatingBubbleService : Service() {
         headerRow.addView(titleView)
         headerRow.addView(closeBtn)
 
+        val selectorRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(4) }
+        }
+
         val spinner = Spinner(this).apply {
             adapter = ArrayAdapter(
                 this@FloatingBubbleService,
                 android.R.layout.simple_spinner_dropdown_item,
                 engine.tones.map { it.second }
             )
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
+
+        val languageSpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(
+                this@FloatingBubbleService,
+                android.R.layout.simple_spinner_dropdown_item,
+                engine.languages.map { it.second }
+            )
+            val savedLangIndex = engine.languages.indexOfFirst { it.first == engine.getTargetLanguageId() }
+            if (savedLangIndex >= 0) {
+                setSelection(savedLangIndex, false)
+            }
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = dp(6)
+            }
+            onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(
+                    parent: AdapterView<*>?,
+                    view: View?,
+                    position: Int,
+                    id: Long
+                ) {
+                    val langId = engine.languages.getOrNull(position)?.first ?: return
+                    engine.setTargetLanguageId(langId)
+                }
+
+                override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+            }
+        }
+
+        selectorRow.addView(spinner)
+        selectorRow.addView(languageSpinner)
 
         val draftBox = EditText(this).apply {
             hint = "Copy text in any app, then tap Draft..."
@@ -166,6 +208,9 @@ class FloatingBubbleService : Service() {
             maxLines = 6
             setBackgroundColor(Color.WHITE)
             setPadding(dp(10), dp(10), dp(10), dp(10))
+            layoutParams = LinearLayout.LayoutParams(dp(292), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(6)
+            }
         }
         replyInput = draftBox
 
@@ -183,7 +228,10 @@ class FloatingBubbleService : Service() {
         }
 
         val copyBtn = Button(this).apply {
-            text = "Copy Reply"
+            text = "Copy"
+            minWidth = 0
+            minimumWidth = 0
+            setPadding(dp(10), dp(6), dp(10), dp(6))
             setOnClickListener {
                 val text = draftBox.text.toString().trim()
                 if (text.isNotEmpty()) {
@@ -193,14 +241,45 @@ class FloatingBubbleService : Service() {
             }
         }
 
+        val translateBtn = Button(this).apply {
+            text = "Translate"
+            minWidth = 0
+            minimumWidth = 0
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            setBackgroundColor(Color.parseColor("#27272A"))
+            setTextColor(Color.parseColor("#FAF9F6"))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = dp(6) }
+            setOnClickListener {
+                val targetLang = engine.languages[languageSpinner.selectedItemPosition]
+                val sourceForTranslation = draftBox.text.toString().trim().ifEmpty {
+                    engine.readClipboard().ifEmpty { latestClipboardText }
+                }
+                engine.translateText(
+                    textToTranslate = sourceForTranslation,
+                    targetLanguageId = targetLang.first,
+                    onLoading = { status.text = "Translating to ${targetLang.second}..." },
+                    onResult = { translated, msg ->
+                        if (translated != null) draftBox.setText(translated)
+                        status.text = msg
+                    }
+                )
+            }
+        }
+
         val draftBtn = Button(this).apply {
             text = "✨ Draft"
+            minWidth = 0
+            minimumWidth = 0
+            setPadding(dp(10), dp(6), dp(10), dp(6))
             setBackgroundColor(Color.parseColor("#E15A32"))
             setTextColor(Color.WHITE)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { marginStart = dp(8) }
+            ).apply { marginStart = dp(6) }
             setOnClickListener {
                 val clip = engine.readClipboard().ifEmpty { latestClipboardText }
                 if (clip.isBlank()) {
@@ -222,11 +301,12 @@ class FloatingBubbleService : Service() {
         }
 
         actionRow.addView(copyBtn)
+        actionRow.addView(translateBtn)
         actionRow.addView(draftBtn)
 
         panel.addView(headerRow)
-        panel.addView(spinner)
-        panel.addView(draftBox, LinearLayout.LayoutParams(dp(292), LinearLayout.LayoutParams.WRAP_CONTENT))
+        panel.addView(selectorRow)
+        panel.addView(draftBox)
         panel.addView(status)
         panel.addView(actionRow)
         panelContainer = panel
