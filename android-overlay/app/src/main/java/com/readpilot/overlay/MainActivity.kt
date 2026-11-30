@@ -27,6 +27,14 @@ class MainActivity : AppCompatActivity() {
     private lateinit var prefs: SharedPreferences
     private lateinit var bubbleBtn: Button
     private lateinit var statusHint: TextView
+    private lateinit var planStatusText: TextView
+    private lateinit var byokHintText: TextView
+    private lateinit var keyInput: EditText
+    private lateinit var saveBtn: Button
+    private lateinit var storefrontBtn: Button
+    private lateinit var planActionBtn: Button
+
+    private val storefrontUrl = "https://readpilot-pi.vercel.app"
 
     private val paceOptions = listOf(
         0.84f to "Calm (0.84x)",
@@ -43,6 +51,8 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
 
         prefs = getSharedPreferences("readpilot_prefs", Context.MODE_PRIVATE)
+        handleIncomingDeepLink(intent)
+
         val density = resources.displayMetrics.density
         fun dp(value: Int): Int = (value * density).toInt()
 
@@ -71,14 +81,72 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, 0, 0, dp(20))
         }
 
-        val keyLabel = TextView(this).apply {
-            text = "Optional Pro / BYOK API Key"
-            textSize = 13f
-            setTextColor(Color.parseColor("#111113"))
-            setPadding(0, 0, 0, dp(6))
+        // Paid Plan + Web SaaS Storefront + BYOK Card
+        val byokCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+            background = GradientDrawable().apply {
+                setColor(Color.WHITE)
+                cornerRadius = dp(12).toFloat()
+                setStroke(dp(1), Color.parseColor("#E4E4E7"))
+            }
         }
 
-        val keyInput = EditText(this).apply {
+        planStatusText = TextView(this).apply {
+            textSize = 14f
+            setTextColor(Color.parseColor("#111113"))
+        }
+
+        byokHintText = TextView(this).apply {
+            textSize = 12f
+            setTextColor(Color.parseColor("#52525B"))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(4) }
+        }
+
+        val planButtonsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(10) }
+        }
+
+        storefrontBtn = Button(this).apply {
+            text = "Web Storefront"
+            setBackgroundColor(Color.parseColor("#E15A32"))
+            setTextColor(Color.WHITE)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            setOnClickListener { openWebStorefront() }
+        }
+
+        planActionBtn = Button(this).apply {
+            text = "Activate Paid"
+            setBackgroundColor(Color.parseColor("#27272A"))
+            setTextColor(Color.parseColor("#FAF9F6"))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = dp(8)
+            }
+            setOnClickListener { handlePlanActivationOrSwitch() }
+        }
+
+        planButtonsRow.addView(storefrontBtn)
+        planButtonsRow.addView(planActionBtn)
+
+        val keyLabel = TextView(this).apply {
+            text = "BYOK API Key (Paid Plan)"
+            textSize = 13f
+            setTextColor(Color.parseColor("#111113"))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(12); bottomMargin = dp(6) }
+        }
+
+        keyInput = EditText(this).apply {
             hint = "RP-PRO-..., AIza..., or gsk_..."
             setText(prefs.getString("user_api_key", ""))
             setTextColor(Color.parseColor("#111113"))
@@ -91,19 +159,23 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        val saveBtn = Button(this).apply {
-            text = "Save Key"
+        saveBtn = Button(this).apply {
+            text = "Save BYOK Key"
             setBackgroundColor(Color.parseColor("#111113"))
             setTextColor(Color.parseColor("#FAF9F6"))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(12) }
-            setOnClickListener {
-                prefs.edit().putString("user_api_key", keyInput.text.toString().trim()).apply()
-                Toast.makeText(this@MainActivity, "Saved key locally", Toast.LENGTH_SHORT).show()
-            }
+            setOnClickListener { handleSaveKey() }
         }
+
+        byokCard.addView(planStatusText)
+        byokCard.addView(byokHintText)
+        byokCard.addView(planButtonsRow)
+        byokCard.addView(keyLabel)
+        byokCard.addView(keyInput)
+        byokCard.addView(saveBtn)
 
         val voicePrefsCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -229,9 +301,7 @@ class MainActivity : AppCompatActivity() {
 
         root.addView(title)
         root.addView(subtitle)
-        root.addView(keyLabel)
-        root.addView(keyInput)
-        root.addView(saveBtn)
+        root.addView(byokCard)
         root.addView(voicePrefsCard)
         root.addView(bubbleBtn)
         root.addView(statusHint)
@@ -239,8 +309,84 @@ class MainActivity : AppCompatActivity() {
         setContentView(scrollView)
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingDeepLink(intent)
+        refreshUiState()
+    }
+
     override fun onResume() {
         super.onResume()
+        refreshUiState()
+    }
+
+    private fun handleIncomingDeepLink(intent: Intent?) {
+        val uri = intent?.data ?: return
+        val host = uri.host.orEmpty()
+        val path = uri.path.orEmpty()
+        val status = uri.getQueryParameter("status").orEmpty()
+        if (host == "paid" || host == "plan-unlocked" || path.contains("paid") || status == "paid") {
+            prefs.edit().putBoolean("is_paid_plan", true).apply()
+            Toast.makeText(this, "Paid Plan active — BYOK unlocked", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun openWebStorefront() {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(storefrontUrl))
+        startActivity(intent)
+    }
+
+    private fun handlePlanActivationOrSwitch() {
+        val currentlyPaid = prefs.getBoolean("is_paid_plan", false)
+        if (currentlyPaid) {
+            prefs.edit().putBoolean("is_paid_plan", false).apply()
+            Toast.makeText(this, "Switched to Free Plan (BYOK paused)", Toast.LENGTH_SHORT).show()
+            refreshUiState()
+            return
+        }
+
+        val candidateKey = keyInput.text.toString().trim()
+        val looksLikePaidKey = candidateKey.startsWith("RP-PRO-", ignoreCase = true) ||
+            candidateKey.startsWith("AIza") ||
+            candidateKey.startsWith("gsk_")
+
+        if (looksLikePaidKey) {
+            prefs.edit()
+                .putBoolean("is_paid_plan", true)
+                .putString("user_api_key", candidateKey)
+                .apply()
+            Toast.makeText(this, "Paid Plan active — BYOK linked", Toast.LENGTH_SHORT).show()
+            refreshUiState()
+        } else {
+            Toast.makeText(
+                this,
+                "Upgrade via the ReadPilot Web Storefront to link BYOK keys.",
+                Toast.LENGTH_LONG
+            ).show()
+            openWebStorefront()
+        }
+    }
+
+    private fun handleSaveKey() {
+        val isPaid = prefs.getBoolean("is_paid_plan", false)
+        if (!isPaid) {
+            Toast.makeText(
+                this,
+                "BYOK is a Paid Plan feature. Open the Web Storefront to upgrade.",
+                Toast.LENGTH_LONG
+            ).show()
+            openWebStorefront()
+            return
+        }
+
+        val cleanKey = keyInput.text.toString().trim()
+        prefs.edit().putString("user_api_key", cleanKey).apply()
+        Toast.makeText(
+            this,
+            if (cleanKey.isEmpty()) "Cleared BYOK key" else "Saved BYOK key locally",
+            Toast.LENGTH_SHORT
+        ).show()
         refreshUiState()
     }
 
@@ -274,6 +420,36 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshUiState() {
+        val isPaid = prefs.getBoolean("is_paid_plan", false)
+        val savedKey = prefs.getString("user_api_key", "").orEmpty().trim()
+        val density = resources.displayMetrics.density
+        fun dp(value: Int): Int = (value * density).toInt()
+
+        planStatusText.text = if (isPaid) {
+            "Plan: Paid Plan · BYOK Enabled"
+        } else {
+            "Plan: Free Plan · BYOK Locked (Paid Feature)"
+        }
+
+        byokHintText.text = if (isPaid) {
+            if (savedKey.isNotEmpty()) {
+                "BYOK key active for ReadPilot Web SaaS ($storefrontUrl)."
+            } else {
+                "Paid Plan active. Enter your BYOK key below to use custom credentials."
+            }
+        } else {
+            "Upgrade on the ReadPilot Web Storefront ($storefrontUrl) to link your own API key."
+        }
+
+        keyInput.isEnabled = isPaid
+        saveBtn.isEnabled = isPaid
+        planActionBtn.text = if (isPaid) "Use Free" else "Activate Paid"
+        keyInput.background = GradientDrawable().apply {
+            setColor(if (isPaid) Color.WHITE else Color.parseColor("#F4F4F5"))
+            cornerRadius = dp(10).toFloat()
+            setStroke(dp(1), Color.parseColor("#D4D4D8"))
+        }
+
         val hasOverlayPerm = Settings.canDrawOverlays(this)
         bubbleBtn.text = when {
             !hasOverlayPerm -> "Grant Overlay Permission for Floating Bubble"
@@ -291,6 +467,6 @@ class MainActivity : AppCompatActivity() {
             } else {
                 "Floating Edge Bubble: Off (Optional)\n"
             }) +
-            "Voice Pace: ${String.format(java.util.Locale.US, "%.2fx", currentRate)} · Translate: $currentLangLabel"
+            "Voice Pace: ${String.format(java.util.Locale.US, "%.2fx", currentRate)} · Translate: $currentLangLabel · ${if (isPaid) "Paid" else "Free"}"
     }
 }
