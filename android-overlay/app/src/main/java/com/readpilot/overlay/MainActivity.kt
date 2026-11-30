@@ -2,6 +2,7 @@ package com.readpilot.overlay
 
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
@@ -9,23 +10,39 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.Gravity
+import android.view.View
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 
 class MainActivity : AppCompatActivity() {
 
+    private lateinit var prefs: SharedPreferences
     private lateinit var bubbleBtn: Button
     private lateinit var statusHint: TextView
+
+    private val paceOptions = listOf(
+        0.84f to "Calm (0.84x)",
+        0.90f to "Normal (0.90x)",
+        1.00f to "Brisk (1.00x)"
+    )
+
+    private val languageOptions = listOf(
+        "pcm" to "Nigerian Pidgin",
+        "en" to "English"
+    )
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        val prefs = getSharedPreferences("readpilot_prefs", Context.MODE_PRIVATE)
+        prefs = getSharedPreferences("readpilot_prefs", Context.MODE_PRIVATE)
         val density = resources.displayMetrics.density
         fun dp(value: Int): Int = (value * density).toInt()
 
@@ -88,13 +105,113 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        val voicePrefsCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+            background = GradientDrawable().apply {
+                setColor(Color.WHITE)
+                cornerRadius = dp(12).toFloat()
+                setStroke(dp(1), Color.parseColor("#E4E4E7"))
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(16) }
+        }
+
+        val voicePrefsTitle = TextView(this).apply {
+            text = "Voice Pace & Translation Default"
+            textSize = 14f
+            setTextColor(Color.parseColor("#111113"))
+        }
+
+        val paceLabel = TextView(this).apply {
+            text = "Speaking Speed"
+            textSize = 12f
+            setTextColor(Color.parseColor("#52525B"))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(10) }
+        }
+
+        val savedRate = prefs.getFloat("speech_rate", 0.90f)
+        val paceSpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(
+                this@MainActivity,
+                android.R.layout.simple_spinner_dropdown_item,
+                paceOptions.map { it.second }
+            )
+            val matchedRateIndex = paceOptions.indexOfFirst {
+                kotlin.math.abs(it.first - savedRate) < 0.02f
+            }
+            if (matchedRateIndex >= 0) {
+                setSelection(matchedRateIndex, false)
+            }
+            onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(
+                    parent: AdapterView<*>?,
+                    view: View?,
+                    position: Int,
+                    id: Long
+                ) {
+                    val rate = paceOptions.getOrNull(position)?.first ?: return
+                    prefs.edit().putFloat("speech_rate", rate.coerceIn(0.65f, 1.30f)).apply()
+                }
+
+                override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+            }
+        }
+
+        val langLabel = TextView(this).apply {
+            text = "Default Translate Language"
+            textSize = 12f
+            setTextColor(Color.parseColor("#52525B"))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(10) }
+        }
+
+        val savedLang = prefs.getString("target_language", "pcm") ?: "pcm"
+        val languageSpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(
+                this@MainActivity,
+                android.R.layout.simple_spinner_dropdown_item,
+                languageOptions.map { it.second }
+            )
+            val matchedLangIndex = languageOptions.indexOfFirst { it.first == savedLang }
+            if (matchedLangIndex >= 0) {
+                setSelection(matchedLangIndex, false)
+            }
+            onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(
+                    parent: AdapterView<*>?,
+                    view: View?,
+                    position: Int,
+                    id: Long
+                ) {
+                    val langId = languageOptions.getOrNull(position)?.first ?: return
+                    prefs.edit().putString("target_language", langId).apply()
+                }
+
+                override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+            }
+        }
+
+        voicePrefsCard.addView(voicePrefsTitle)
+        voicePrefsCard.addView(paceLabel)
+        voicePrefsCard.addView(paceSpinner)
+        voicePrefsCard.addView(langLabel)
+        voicePrefsCard.addView(languageSpinner)
+
         bubbleBtn = Button(this).apply {
             setBackgroundColor(Color.parseColor("#E15A32"))
             setTextColor(Color.WHITE)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(14) }
+            ).apply { topMargin = dp(16) }
             setOnClickListener { handleBubbleToggle() }
         }
 
@@ -115,6 +232,7 @@ class MainActivity : AppCompatActivity() {
         root.addView(keyLabel)
         root.addView(keyInput)
         root.addView(saveBtn)
+        root.addView(voicePrefsCard)
         root.addView(bubbleBtn)
         root.addView(statusHint)
         scrollView.addView(root)
@@ -163,11 +281,16 @@ class MainActivity : AppCompatActivity() {
             else -> "Turn On Floating Bubble"
         }
 
+        val currentRate = prefs.getFloat("speech_rate", 0.90f)
+        val currentLangId = prefs.getString("target_language", "pcm") ?: "pcm"
+        val currentLangLabel = languageOptions.firstOrNull { it.first == currentLangId }?.second ?: "Nigerian Pidgin"
+
         statusHint.text = "Highlight Menu ('ReadPilot' next to Copy): Active everywhere\n" +
-            if (FloatingBubbleService.isRunning) {
-                "Floating Edge Bubble: Active"
+            (if (FloatingBubbleService.isRunning) {
+                "Floating Edge Bubble: Active\n"
             } else {
-                "Floating Edge Bubble: Off (Optional)"
-            }
+                "Floating Edge Bubble: Off (Optional)\n"
+            }) +
+            "Voice Pace: ${String.format(java.util.Locale.US, "%.2fx", currentRate)} · Translate: $currentLangLabel"
     }
 }
