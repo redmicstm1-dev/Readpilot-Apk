@@ -15,6 +15,7 @@ import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Spinner
@@ -65,12 +66,35 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(20), dp(36), dp(20), dp(28))
         }
 
+        // Brand Header Row: Logo + Title
+        val headerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(10))
+        }
+
+        val logoBadge = ImageView(this).apply {
+            setImageResource(R.drawable.readpilot_logo)
+            contentDescription = "ReadPilot Logo"
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#000000"))
+                cornerRadius = dp(12).toFloat()
+            }
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)).apply {
+                marginEnd = dp(12)
+            }
+        }
+
         val title = TextView(this).apply {
             text = "ReadPilot"
             textSize = 26f
             setTextColor(Color.parseColor("#111113"))
-            setPadding(0, 0, 0, dp(6))
         }
+
+        headerRow.addView(logoBadge)
+        headerRow.addView(title)
 
         val subtitle = TextView(this).apply {
             text = "Zero background tracking. ReadPilot only processes text you explicitly highlight or copy.\n\n" +
@@ -162,7 +186,7 @@ class MainActivity : AppCompatActivity() {
         saveBtn = Button(this).apply {
             text = "Save BYOK Key"
             setBackgroundColor(Color.parseColor("#111113"))
-            setTextColor(Color.parseColor("#FAF9F6"))
+            setTextColor(Color.FAF9F6)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -299,7 +323,7 @@ class MainActivity : AppCompatActivity() {
 
         refreshUiState()
 
-        root.addView(title)
+        root.addView(headerRow)
         root.addView(subtitle)
         root.addView(byokCard)
         root.addView(voicePrefsCard)
