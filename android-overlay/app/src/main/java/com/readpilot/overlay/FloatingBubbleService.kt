@@ -77,7 +77,7 @@ class FloatingBubbleService : Service() {
         val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("ReadPilot Bubble Active")
             .setContentText("Copy text in any app, then tap the bubble to listen or reply.")
-            .setSmallIcon(android.R.drawable.sym_def_app_icon)
+            .setSmallIcon(R.drawable.readpilot_logo)
             .setContentIntent(openAppIntent)
             .setOngoing(true)
             .build()
