@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.Gravity
@@ -17,6 +19,7 @@ import androidx.appcompat.app.AppCompatActivity
 
 class MainActivity : AppCompatActivity() {
 
+    private lateinit var bubbleBtn: Button
     private lateinit var statusHint: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -36,16 +39,16 @@ class MainActivity : AppCompatActivity() {
         }
 
         val title = TextView(this).apply {
-            text = "ReadPilot Floating Bubble"
-            textSize = 24f
+            text = "ReadPilot"
+            textSize = 26f
             setTextColor(Color.parseColor("#111113"))
-            setPadding(0, 0, 0, dp(8))
+            setPadding(0, 0, 0, dp(6))
         }
 
         val subtitle = TextView(this).apply {
-            text = "1. Save an optional ReadPilot Pro or Gemini/Groq BYOK key.\n" +
-                "2. Tap 'Enable Floating Bubble' to turn on ReadPilot in Accessibility Settings.\n" +
-                "3. Drag the floating bubble anywhere, highlight text in any app, then tap Listen or Reply."
+            text = "Zero background tracking. ReadPilot only processes text you explicitly highlight or copy.\n\n" +
+                "• Highlight Menu (Works Everywhere): Highlight text in any app and tap 'ReadPilot' next to Copy.\n" +
+                "• Floating Bubble (Optional): Enable the edge bubble below for one-tap clipboard reading & replies."
             textSize = 14f
             setTextColor(Color.parseColor("#52525B"))
             setPadding(0, 0, 0, dp(20))
@@ -85,17 +88,14 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        val enableBtn = Button(this).apply {
-            text = "Enable Floating Bubble (Accessibility)"
+        bubbleBtn = Button(this).apply {
             setBackgroundColor(Color.parseColor("#E15A32"))
             setTextColor(Color.WHITE)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(12) }
-            setOnClickListener {
-                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-            }
+            ).apply { topMargin = dp(14) }
+            setOnClickListener { handleBubbleToggle() }
         }
 
         statusHint = TextView(this).apply {
@@ -105,16 +105,17 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(16) }
+            ).apply { topMargin = dp(14) }
         }
-        updateStatusText()
+
+        refreshUiState()
 
         root.addView(title)
         root.addView(subtitle)
         root.addView(keyLabel)
         root.addView(keyInput)
         root.addView(saveBtn)
-        root.addView(enableBtn)
+        root.addView(bubbleBtn)
         root.addView(statusHint)
         scrollView.addView(root)
         setContentView(scrollView)
@@ -122,23 +123,51 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        updateStatusText()
+        refreshUiState()
     }
 
-    private fun updateStatusText() {
-        statusHint.text = if (isAccessibilityServiceEnabled()) {
-            "Status: Accessibility service is enabled."
+    private fun handleBubbleToggle() {
+        if (!Settings.canDrawOverlays(this)) {
+            Toast.makeText(
+                this,
+                "Allow 'Display over other apps' for ReadPilot, then tap again.",
+                Toast.LENGTH_LONG
+            ).show()
+            val intent = Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                Uri.parse("package:$packageName")
+            )
+            startActivity(intent)
+            return
+        }
+
+        val serviceIntent = Intent(this, FloatingBubbleService::class.java)
+        if (FloatingBubbleService.isRunning) {
+            stopService(serviceIntent)
+            bubbleBtn.postDelayed({ refreshUiState() }, 150)
         } else {
-            "Status: Turn on ReadPilot Floating Bubble under Accessibility > Installed apps."
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(serviceIntent)
+            } else {
+                startService(serviceIntent)
+            }
+            bubbleBtn.postDelayed({ refreshUiState() }, 150)
         }
     }
 
-    private fun isAccessibilityServiceEnabled(): Boolean {
-        val enabledServices = Settings.Secure.getString(
-            contentResolver,
-            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
-        ) ?: return false
-        val expectedComponent = "$packageName/${ReadPilotAccessibilityService::class.java.name}"
-        return enabledServices.split(':').any { it.equals(expectedComponent, ignoreCase = true) }
+    private fun refreshUiState() {
+        val hasOverlayPerm = Settings.canDrawOverlays(this)
+        bubbleBtn.text = when {
+            !hasOverlayPerm -> "Grant Overlay Permission for Floating Bubble"
+            FloatingBubbleService.isRunning -> "Turn Off Floating Bubble"
+            else -> "Turn On Floating Bubble"
+        }
+
+        statusHint.text = "Highlight Menu ('ReadPilot' next to Copy): Active everywhere\n" +
+            if (FloatingBubbleService.isRunning) {
+                "Floating Edge Bubble: Active"
+            } else {
+                "Floating Edge Bubble: Off (Optional)"
+            }
     }
 }
