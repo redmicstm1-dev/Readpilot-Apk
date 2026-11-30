@@ -47,6 +47,19 @@ class ReadPilotEngine(
         1.00f to "Brisk (1.00x)"
     )
 
+    fun isPaidPlan(): Boolean {
+        return prefs.getBoolean("is_paid_plan", false)
+    }
+
+    fun setPaidPlan(enabled: Boolean) {
+        prefs.edit().putBoolean("is_paid_plan", enabled).apply()
+    }
+
+    private fun getActiveByokKey(): String? {
+        if (!isPaidPlan()) return null
+        return prefs.getString("user_api_key", null)?.trim().takeUnless { it.isNullOrEmpty() }
+    }
+
     fun getSpeechRate(): Float {
         return prefs.getFloat("speech_rate", 0.90f).coerceIn(0.65f, 1.30f)
     }
@@ -181,7 +194,8 @@ class ReadPilotEngine(
         }
 
         onLoading()
-        val savedKey = prefs.getString("user_api_key", null)?.trim().takeUnless { it.isNullOrEmpty() }
+        val paidActive = isPaidPlan()
+        val byokKey = getActiveByokKey()
 
         ioExecutor.execute {
             try {
@@ -198,7 +212,8 @@ class ReadPilotEngine(
                     put("threadText", cleanText)
                     put("toneId", toneId)
                     put("language", "en")
-                    if (savedKey != null) put("userApiKey", savedKey)
+                    put("plan", if (paidActive) "paid" else "free")
+                    if (byokKey != null) put("userApiKey", byokKey)
                 }
 
                 conn.outputStream.use { os ->
@@ -215,7 +230,8 @@ class ReadPilotEngine(
                         val reply = json.getString("reply")
                         val source = json.optString("source", "ReadPilot")
                         val latency = json.optInt("latencyMs", 0)
-                        onResult(reply, "$source · ${latency}ms")
+                        val modeTag = if (byokKey != null) "BYOK" else source
+                        onResult(reply, "$modeTag · ${latency}ms")
                     } else {
                         Log.w("ReadPilotEngine", "API error $code: $rawResponse")
                         onResult(null, json.optString("error", "Unable to draft reply."))
@@ -244,7 +260,8 @@ class ReadPilotEngine(
 
         setTargetLanguageId(targetLanguageId)
         onLoading()
-        val savedKey = prefs.getString("user_api_key", null)?.trim().takeUnless { it.isNullOrEmpty() }
+        val paidActive = isPaidPlan()
+        val byokKey = getActiveByokKey()
 
         ioExecutor.execute {
             try {
@@ -262,11 +279,12 @@ class ReadPilotEngine(
                     put("mode", "translate")
                     put("targetLanguage", targetLanguageId)
                     put("targetLanguageLabel", targetLabel)
+                    put("plan", if (paidActive) "paid" else "free")
                     put(
                         "threadText",
                         "Translate the following text accurately into $targetLabel while keeping natural phrasing and clear spelling for speech synthesis:\n\n$cleanText"
                     )
-                    if (savedKey != null) put("userApiKey", savedKey)
+                    if (byokKey != null) put("userApiKey", byokKey)
                 }
 
                 conn.outputStream.use { os ->
