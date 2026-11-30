@@ -186,7 +186,7 @@ class MainActivity : AppCompatActivity() {
         saveBtn = Button(this).apply {
             text = "Save BYOK Key"
             setBackgroundColor(Color.parseColor("#111113"))
-            setTextColor(Color.FAF9F6)
+            setTextColor(Color.parseColor("#FAF9F6"))
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
