@@ -6,7 +6,9 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.text.TextUtils
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
+import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
@@ -120,7 +122,7 @@ class ProcessTextOverlayActivity : AppCompatActivity() {
             ).apply { topMargin = dp(10) }
         }
 
-        // Listen & Tone Row
+        // Listen, Tone & Target Language Row
         val controlRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -147,16 +149,45 @@ class ProcessTextOverlayActivity : AppCompatActivity() {
                 engine.tones.map { it.second }
             )
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginStart = dp(10)
+                marginStart = dp(8)
+            }
+        }
+
+        val languageSpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(
+                this@ProcessTextOverlayActivity,
+                android.R.layout.simple_spinner_dropdown_item,
+                engine.languages.map { it.second }
+            )
+            val savedLangIndex = engine.languages.indexOfFirst { it.first == engine.getTargetLanguageId() }
+            if (savedLangIndex >= 0) {
+                setSelection(savedLangIndex, false)
+            }
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = dp(6)
+            }
+            onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(
+                    parent: AdapterView<*>?,
+                    view: View?,
+                    position: Int,
+                    id: Long
+                ) {
+                    val langId = engine.languages.getOrNull(position)?.first ?: return
+                    engine.setTargetLanguageId(langId)
+                }
+
+                override fun onNothingSelected(parent: AdapterView<*>?) = Unit
             }
         }
 
         controlRow.addView(listenBtn)
         controlRow.addView(toneSpinner)
+        controlRow.addView(languageSpinner)
 
         // Reply Box
         replyBox = EditText(this).apply {
-            hint = "Tap 'Draft Reply' to generate a human response..."
+            hint = "Tap 'Draft Reply' to generate a response, then 'Translate' if needed..."
             textSize = 14f
             minLines = 3
             maxLines = 6
@@ -197,6 +228,9 @@ class ProcessTextOverlayActivity : AppCompatActivity() {
 
         val copyCloseBtn = Button(this).apply {
             text = "Copy & Close"
+            minWidth = 0
+            minimumWidth = 0
+            setPadding(dp(10), dp(8), dp(10), dp(8))
             setOnClickListener {
                 val draft = replyBox.text.toString().trim()
                 if (draft.isNotEmpty()) {
@@ -209,14 +243,43 @@ class ProcessTextOverlayActivity : AppCompatActivity() {
             }
         }
 
+        val translateBtn = Button(this).apply {
+            text = "Translate"
+            minWidth = 0
+            minimumWidth = 0
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            setBackgroundColor(Color.parseColor("#27272A"))
+            setTextColor(Color.parseColor("#FAF9F6"))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = dp(8) }
+            setOnClickListener {
+                val targetLang = engine.languages[languageSpinner.selectedItemPosition]
+                val textToTranslate = replyBox.text.toString().trim().ifEmpty { incomingText }
+                engine.translateText(
+                    textToTranslate = textToTranslate,
+                    targetLanguageId = targetLang.first,
+                    onLoading = { statusText.text = "Translating to ${targetLang.second}..." },
+                    onResult = { translated, msg ->
+                        if (translated != null) replyBox.setText(translated)
+                        statusText.text = msg
+                    }
+                )
+            }
+        }
+
         val draftBtn = Button(this).apply {
             text = "✨ Draft Reply"
+            minWidth = 0
+            minimumWidth = 0
+            setPadding(dp(12), dp(8), dp(12), dp(8))
             setBackgroundColor(Color.parseColor("#E15A32"))
             setTextColor(Color.WHITE)
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { marginStart = dp(10) }
+            ).apply { marginStart = dp(8) }
             setOnClickListener {
                 val toneId = engine.tones[toneSpinner.selectedItemPosition].first
                 engine.draftReply(
@@ -232,6 +295,7 @@ class ProcessTextOverlayActivity : AppCompatActivity() {
         }
 
         actionRow.addView(copyCloseBtn)
+        actionRow.addView(translateBtn)
         actionRow.addView(draftBtn)
 
         card.addView(topRow)
