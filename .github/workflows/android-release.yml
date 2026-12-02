@@ -1,19 +1,16 @@
 name: Build & Publish Android APK Release
 
 on:
-  push:
-    tags:
-      - 'v*'
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (for example, v1.0.1)'
+        description: 'Version tag (e.g. v1.0.0)'
         required: true
-        default: 'v1.0.1'
+        default: 'v1.0.0'
       notes:
-        description: 'Release notes'
+        description: 'What changed in this build?'
         required: false
-        default: 'ReadPilot Android APK build with floating bubble, 36-language TTS/translation, and BYOK support.'
+        default: 'ReadPilot Android APK with floating bubble, 36-language TTS/translation, and BYOK support.'
 
 permissions:
   contents: write
@@ -35,45 +32,21 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Accept Android SDK licenses
+        run: |
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
 
       - name: Assemble Debug APK
-        run: ./gradlew assembleDebug --stacktrace
+        run: gradle assembleDebug --stacktrace
 
-      - name: Stage APK as readpilot-android.apk
-        run: |
-          APK_SOURCE="app/build/outputs/apk/debug/app-debug.apk"
-          if [ ! -f "$APK_SOURCE" ]; then
-            echo "Expected APK not found at $APK_SOURCE"
-            exit 1
-          fi
-          cp "$APK_SOURCE" "../readpilot-android.apk"
+      - name: Rename APK
+        run: cp app/build/outputs/apk/debug/app-debug.apk ../readpilot-android.apk
 
-      - name: Resolve tag and notes
-        id: meta
-        env:
-          INPUT_TAG: ${{ inputs.tag }}
-          INPUT_NOTES: ${{ inputs.notes }}
-        run: |
-          if [ -n "$INPUT_TAG" ]; then
-            TAG="$INPUT_TAG"
-          else
-            TAG="${GITHUB_REF_NAME}"
-          fi
-          NOTES="${INPUT_NOTES:-Automated ReadPilot Android release ${TAG}}"
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          {
-            echo "notes<<EOF"
-            echo "$NOTES"
-            echo "EOF"
-          } >> "$GITHUB_OUTPUT"
-
-      - name: Create or update GitHub Release and upload APK
+      - name: Create or update GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.meta.outputs.tag }}
-          NOTES: ${{ steps.meta.outputs.notes }}
+          TAG: ${{ inputs.tag }}
+          NOTES: ${{ inputs.notes }}
         run: |
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "../readpilot-android.apk#readpilot-android.apk" --clobber
