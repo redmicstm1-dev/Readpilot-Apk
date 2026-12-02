@@ -35,6 +35,7 @@ class FloatingBubbleService : Service() {
     private var replyInput: EditText? = null
     private var statusLabel: TextView? = null
     private var listenButton: Button? = null
+    private var listenDraftButton: Button? = null
     private var latestClipboardText: String = ""
 
     companion object {
@@ -51,6 +52,7 @@ class FloatingBubbleService : Service() {
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         engine = ReadPilotEngine(this) { isSpeaking ->
             listenButton?.text = if (isSpeaking) "⏹" else "🔊"
+            listenDraftButton?.text = if (isSpeaking) "⏹ Stop Draft" else "🔊 Listen Draft"
         }
         startForegroundNotification()
         buildFloatingBubble()
@@ -76,7 +78,7 @@ class FloatingBubbleService : Service() {
 
         val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("ReadPilot Bubble Active")
-            .setContentText("Copy text in any app, then tap the bubble to listen or reply.")
+            .setContentText("Copy text in any app, then tap the bubble to listen, translate, or draft.")
             .setSmallIcon(R.drawable.readpilot_logo)
             .setContentIntent(openAppIntent)
             .setOngoing(true)
@@ -86,8 +88,11 @@ class FloatingBubbleService : Service() {
     }
 
     private fun buildFloatingBubble() {
-        val density = resources.displayMetrics.density
+        val metrics = resources.displayMetrics
+        val density = metrics.density
         fun dp(value: Int): Int = (value * density).toInt()
+        val maxBubbleX = (metrics.widthPixels - dp(80)).coerceAtLeast(0)
+        val maxBubbleY = (metrics.heightPixels - dp(120)).coerceAtLeast(0)
 
         val overlayType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
@@ -107,6 +112,7 @@ class FloatingBubbleService : Service() {
             gravity = Gravity.TOP or Gravity.END
             x = dp(12)
             y = dp(200)
+            alpha = 0.96f
         }
 
         val container = LinearLayout(this).apply {
@@ -131,10 +137,21 @@ class FloatingBubbleService : Service() {
         }
 
         val titleView = TextView(this).apply {
-            text = "ReadPilot Clipboard Copilot"
+            text = "ReadPilot Copilot"
             setTextColor(Color.parseColor("#111113"))
             textSize = 14f
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+
+        val dismissBubbleBtn = Button(this).apply {
+            text = "Hide"
+            minWidth = 0
+            minimumWidth = 0
+            textSize = 11f
+            setPadding(dp(8), dp(2), dp(8), dp(2))
+            setOnClickListener {
+                stopSelf()
+            }
         }
 
         val closeBtn = Button(this).apply {
@@ -142,13 +159,52 @@ class FloatingBubbleService : Service() {
             minWidth = 0
             minimumWidth = 0
             setPadding(dp(8), dp(2), dp(8), dp(2))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = dp(4) }
             setOnClickListener {
                 panel.visibility = View.GONE
                 setWindowFocusable(params, false)
             }
         }
         headerRow.addView(titleView)
+        headerRow.addView(dismissBubbleBtn)
         headerRow.addView(closeBtn)
+
+        val personaRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(6) }
+        }
+
+        val personaSpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(
+                this@FloatingBubbleService,
+                android.R.layout.simple_spinner_dropdown_item,
+                engine.personas.map { it.second }
+            )
+            val savedPersonaIdx = engine.personas.indexOfFirst { it.first == engine.getPersonaId() }
+            if (savedPersonaIdx >= 0) setSelection(savedPersonaIdx, false)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(
+                    parent: AdapterView<*>?,
+                    view: View?,
+                    position: Int,
+                    id: Long
+                ) {
+                    val personaId = engine.personas.getOrNull(position)?.first ?: return
+                    engine.setPersonaId(personaId)
+                }
+
+                override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+            }
+        }
+        personaRow.addView(personaSpinner)
 
         val selectorRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -199,6 +255,41 @@ class FloatingBubbleService : Service() {
         selectorRow.addView(spinner)
         selectorRow.addView(languageSpinner)
 
+        val intentRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                dp(292),
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(6) }
+        }
+
+        val moodInput = EditText(this).apply {
+            hint = "Mood (e.g. calm)"
+            setTextColor(Color.parseColor("#111113"))
+            setHintTextColor(Color.parseColor("#71717A"))
+            textSize = 12f
+            singleLine = true
+            setBackgroundColor(Color.WHITE)
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+
+        val goalInput = EditText(this).apply {
+            hint = "Goal (e.g. set call)"
+            setTextColor(Color.parseColor("#111113"))
+            setHintTextColor(Color.parseColor("#71717A"))
+            textSize = 12f
+            singleLine = true
+            setBackgroundColor(Color.WHITE)
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = dp(6)
+            }
+        }
+
+        intentRow.addView(moodInput)
+        intentRow.addView(goalInput)
+
         val draftBox = EditText(this).apply {
             hint = "Copy text in any app, then tap Draft..."
             setTextColor(Color.parseColor("#111113"))
@@ -218,13 +309,36 @@ class FloatingBubbleService : Service() {
             text = "Copy text in any app, then tap 🔊 or ✨ Reply"
             setTextColor(Color.parseColor("#52525B"))
             textSize = 11f
-            setPadding(0, dp(6), 0, dp(8))
+            setPadding(0, dp(6), 0, dp(6))
         }
         statusLabel = status
+
+        val listenDraftBtn = Button(this).apply {
+            text = "🔊 Listen Draft"
+            minWidth = 0
+            minimumWidth = 0
+            textSize = 11f
+            setPadding(dp(10), dp(5), dp(10), dp(5))
+            setOnClickListener {
+                val outText = draftBox.text.toString().trim()
+                if (outText.isEmpty()) {
+                    status.text = "No draft or translation to play yet."
+                    return@setOnClickListener
+                }
+                val selectedLang = engine.languages.getOrNull(languageSpinner.selectedItemPosition)?.first
+                    ?: engine.getTargetLanguageId()
+                engine.toggleSpeak(outText, selectedLang) { msg -> status.text = msg }
+            }
+        }
+        listenDraftButton = listenDraftBtn
 
         val actionRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.END
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(4) }
         }
 
         val copyBtn = Button(this).apply {
@@ -288,9 +402,14 @@ class FloatingBubbleService : Service() {
                 }
                 latestClipboardText = clip
                 val toneId = engine.tones[spinner.selectedItemPosition].first
+                val persona = engine.personas.getOrNull(personaSpinner.selectedItemPosition)?.first
+                    ?: engine.getPersonaId()
                 engine.draftReply(
                     sourceText = clip,
                     toneId = toneId,
+                    personaId = persona,
+                    mood = moodInput.text.toString().trim(),
+                    goal = goalInput.text.toString().trim(),
                     onLoading = { status.text = "Drafting from copied text (${clip.length} chars)..." },
                     onResult = { reply, msg ->
                         if (reply != null) draftBox.setText(reply)
@@ -305,16 +424,20 @@ class FloatingBubbleService : Service() {
         actionRow.addView(draftBtn)
 
         panel.addView(headerRow)
+        panel.addView(personaRow)
         panel.addView(selectorRow)
+        panel.addView(intentRow)
         panel.addView(draftBox)
         panel.addView(status)
+        panel.addView(listenDraftBtn)
         panel.addView(actionRow)
         panelContainer = panel
 
-        // Floating Pill
+        // Floating Pill (compact, translucent, draggable)
         val pill = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            alpha = 0.92f
             setPadding(dp(8), dp(6), dp(8), dp(6))
             background = GradientDrawable().apply {
                 setColor(Color.parseColor("#111113"))
@@ -331,7 +454,6 @@ class FloatingBubbleService : Service() {
             setTextColor(Color.parseColor("#FAF9F6"))
             setBackgroundColor(Color.parseColor("#27272A"))
             setOnClickListener {
-                // Briefly make window focusable so Android 10+ grants clipboard read on user tap
                 setWindowFocusable(params, true)
                 pill.postDelayed({
                     val clip = engine.readClipboard().ifEmpty { replyInput?.text?.toString().orEmpty() }
@@ -374,10 +496,26 @@ class FloatingBubbleService : Service() {
             }
         }
 
+        val btnDismiss = Button(this).apply {
+            text = "✕"
+            minWidth = 0
+            minimumWidth = 0
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            setTextColor(Color.parseColor("#A1A1AA"))
+            setBackgroundColor(Color.TRANSPARENT)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = dp(2) }
+            setOnClickListener {
+                stopSelf()
+            }
+        }
+
         pill.addView(btnListen)
         pill.addView(btnReply)
+        pill.addView(btnDismiss)
 
-        // Smooth drag handling
         var initialX = 0
         var initialY = 0
         var initialTouchX = 0f
@@ -400,8 +538,8 @@ class FloatingBubbleService : Service() {
                     if (abs(dx) > dp(6) || abs(dy) > dp(6)) {
                         dragged = true
                     }
-                    params.x = (initialX - dx).coerceAtLeast(0)
-                    params.y = (initialY + dy).coerceAtLeast(0)
+                    params.x = (initialX - dx).coerceIn(0, maxBubbleX)
+                    params.y = (initialY + dy).coerceIn(0, maxBubbleY)
                     windowManager.updateViewLayout(container, params)
                     dragged
                 }
