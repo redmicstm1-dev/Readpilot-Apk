@@ -16,6 +16,12 @@ import java.net.URL
 import java.util.Locale
 import java.util.concurrent.Executors
 
+data class LanguageOption(
+    val id: String,
+    val label: String,
+    val ttsTag: String
+)
+
 class ReadPilotEngine(
     private val context: Context,
     private val onSpeechStateChanged: (isSpeaking: Boolean) -> Unit
@@ -29,17 +35,62 @@ class ReadPilotEngine(
     private val mainHandler = Handler(Looper.getMainLooper())
     private val ioExecutor = Executors.newSingleThreadExecutor()
 
+    val personas = listOf(
+        "builder" to "Builder / Operator",
+        "founder" to "Founder / Lead",
+        "friend" to "Close Peer / Friend",
+        "support" to "Client / Partner"
+    )
+
     val tones = listOf(
         "warm" to "Warm & Human",
         "concise" to "Sharp & Brief",
         "followup" to "Nudge / Follow-Up",
-        "assertive" to "Firm Boundary"
+        "assertive" to "Firm Boundary",
+        "custom" to "Custom Direction"
     )
 
-    val languages = listOf(
-        "en" to "English",
-        "pcm" to "Nigerian Pidgin"
+    val languageOptions = listOf(
+        LanguageOption("pcm", "Nigerian Pidgin", "en-NG"),
+        LanguageOption("en", "English", "en-NG"),
+        LanguageOption("ig", "Igbo", "ig-NG"),
+        LanguageOption("ha", "Hausa", "ha-NG"),
+        LanguageOption("yo", "Yoruba", "yo-NG"),
+        LanguageOption("es", "Spanish", "es-ES"),
+        LanguageOption("fr", "French", "fr-FR"),
+        LanguageOption("pt", "Portuguese", "pt-PT"),
+        LanguageOption("ar", "Arabic", "ar-SA"),
+        LanguageOption("de", "German", "de-DE"),
+        LanguageOption("zh", "Chinese (Simplified)", "zh-CN"),
+        LanguageOption("zh-TW", "Chinese (Traditional)", "zh-TW"),
+        LanguageOption("ja", "Japanese", "ja-JP"),
+        LanguageOption("ko", "Korean", "ko-KR"),
+        LanguageOption("hi", "Hindi", "hi-IN"),
+        LanguageOption("sw", "Swahili", "sw-KE"),
+        LanguageOption("ru", "Russian", "ru-RU"),
+        LanguageOption("it", "Italian", "it-IT"),
+        LanguageOption("nl", "Dutch", "nl-NL"),
+        LanguageOption("tr", "Turkish", "tr-TR"),
+        LanguageOption("vi", "Vietnamese", "vi-VN"),
+        LanguageOption("th", "Thai", "th-TH"),
+        LanguageOption("id", "Indonesian", "id-ID"),
+        LanguageOption("ms", "Malay", "ms-MY"),
+        LanguageOption("bn", "Bengali", "bn-BD"),
+        LanguageOption("ta", "Tamil", "ta-IN"),
+        LanguageOption("te", "Telugu", "te-IN"),
+        LanguageOption("mr", "Marathi", "mr-IN"),
+        LanguageOption("ur", "Urdu", "ur-PK"),
+        LanguageOption("fa", "Persian", "fa-IR"),
+        LanguageOption("pl", "Polish", "pl-PL"),
+        LanguageOption("uk", "Ukrainian", "uk-UA"),
+        LanguageOption("ro", "Romanian", "ro-RO"),
+        LanguageOption("el", "Greek", "el-GR"),
+        LanguageOption("he", "Hebrew", "he-IL"),
+        LanguageOption("am", "Amharic", "am-ET")
     )
+
+    // Backwards-compatible pair list for spinners: Pair(id, label)
+    val languages: List<Pair<String, String>> = languageOptions.map { it.id to it.label }
 
     val speechRates = listOf(
         0.84f to "Calm (0.84x)",
@@ -72,6 +123,14 @@ class ReadPilotEngine(
         }
     }
 
+    fun getPersonaId(): String {
+        return prefs.getString("persona_id", "builder") ?: "builder"
+    }
+
+    fun setPersonaId(personaId: String) {
+        prefs.edit().putString("persona_id", personaId).apply()
+    }
+
     fun getTargetLanguageId(): String {
         return prefs.getString("target_language", "pcm") ?: "pcm"
     }
@@ -83,7 +142,7 @@ class ReadPilotEngine(
     override fun onInit(status: Int) {
         if (status == TextToSpeech.SUCCESS) {
             ttsReady = true
-            configureCalmVoice()
+            configureVoiceForLanguage(null)
 
             tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) {
@@ -102,14 +161,20 @@ class ReadPilotEngine(
         }
     }
 
-    private fun configureCalmVoice() {
+    private fun configureVoiceForLanguage(languageId: String?) {
         val engine = tts ?: return
-        val preferredLocales = listOf(
-            Locale.forLanguageTag("en-NG"),
-            Locale.getDefault(),
-            Locale.UK,
-            Locale.US
-        )
+        val option = languageOptions.find { it.id.equals(languageId, ignoreCase = true) }
+        val preferredLocales = buildList {
+            if (option != null) {
+                add(Locale.forLanguageTag(option.ttsTag))
+                val baseTag = option.ttsTag.substringBefore("-")
+                if (baseTag.isNotBlank()) add(Locale.forLanguageTag(baseTag))
+            }
+            add(Locale.forLanguageTag("en-NG"))
+            add(Locale.getDefault())
+            add(Locale.UK)
+            add(Locale.US)
+        }
 
         var chosenLocale: Locale? = null
         for (locale in preferredLocales) {
@@ -138,8 +203,9 @@ class ReadPilotEngine(
             return null
         }
 
+        val langPrefix = targetLocale.language.takeIf { it.isNotBlank() } ?: "en"
         val candidates = availableVoices.filter { voice ->
-            voice.locale.language.equals("en", ignoreCase = true) &&
+            voice.locale.language.equals(langPrefix, ignoreCase = true) &&
                 !voice.features.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)
         }
         if (candidates.isEmpty()) return null
@@ -153,7 +219,11 @@ class ReadPilotEngine(
         ).firstOrNull()
     }
 
-    fun toggleSpeak(text: String, onStatus: (String) -> Unit) {
+    fun toggleSpeak(
+        text: String,
+        languageId: String? = null,
+        onStatus: (String) -> Unit
+    ) {
         val cleanText = text.trim()
         if (cleanText.isEmpty()) {
             onStatus("No text to read aloud.")
@@ -166,10 +236,11 @@ class ReadPilotEngine(
         if (tts?.isSpeaking == true) {
             tts?.stop()
             onSpeechStateChanged(false)
+            onStatus("Playback stopped.")
             return
         }
 
-        configureCalmVoice()
+        configureVoiceForLanguage(languageId)
         onSpeechStateChanged(true)
         tts?.speak(cleanText, TextToSpeech.QUEUE_FLUSH, null, "readpilot_utterance")
     }
@@ -184,6 +255,10 @@ class ReadPilotEngine(
     fun draftReply(
         sourceText: String,
         toneId: String,
+        personaId: String = getPersonaId(),
+        mood: String = "",
+        goal: String = "",
+        customInstruction: String = "",
         onLoading: () -> Unit,
         onResult: (replyText: String?, statusMessage: String) -> Unit
     ) {
@@ -193,6 +268,7 @@ class ReadPilotEngine(
             return
         }
 
+        setPersonaId(personaId)
         onLoading()
         val paidActive = isPaidPlan()
         val byokKey = getActiveByokKey()
@@ -210,8 +286,13 @@ class ReadPilotEngine(
 
                 val bodyJson = JSONObject().apply {
                     put("threadText", cleanText)
+                    put("mode", "reply")
                     put("toneId", toneId)
-                    put("language", "en")
+                    put("personaId", personaId)
+                    if (mood.isNotBlank()) put("mood", mood.trim())
+                    if (goal.isNotBlank()) put("goal", goal.trim())
+                    if (customInstruction.isNotBlank()) put("customInstruction", customInstruction.trim())
+                    put("language", "auto")
                     put("plan", if (paidActive) "paid" else "free")
                     if (byokKey != null) put("userApiKey", byokKey)
                 }
@@ -258,7 +339,9 @@ class ReadPilotEngine(
             return
         }
 
-        setTargetLanguageId(targetLanguageId)
+        val langOption = languageOptions.find { it.id.equals(targetLanguageId, ignoreCase = true) }
+            ?: languageOptions.first()
+        setTargetLanguageId(langOption.id)
         onLoading()
         val paidActive = isPaidPlan()
         val byokKey = getActiveByokKey()
@@ -274,16 +357,12 @@ class ReadPilotEngine(
                     setRequestProperty("Content-Type", "application/json")
                 }
 
-                val targetLabel = if (targetLanguageId == "pcm") "Nigerian Pidgin" else "Standard English"
                 val bodyJson = JSONObject().apply {
                     put("mode", "translate")
-                    put("targetLanguage", targetLanguageId)
-                    put("targetLanguageLabel", targetLabel)
+                    put("targetLanguage", langOption.id)
+                    put("targetLanguageLabel", langOption.label)
                     put("plan", if (paidActive) "paid" else "free")
-                    put(
-                        "threadText",
-                        "Translate the following text accurately into $targetLabel while keeping natural phrasing and clear spelling for speech synthesis:\n\n$cleanText"
-                    )
+                    put("threadText", cleanText)
                     if (byokKey != null) put("userApiKey", byokKey)
                 }
 
@@ -304,20 +383,19 @@ class ReadPilotEngine(
                             else -> null
                         }
                         if (!translated.isNullOrBlank()) {
-                            onResult(translated.trim(), "Translated · $targetLabel")
+                            onResult(translated.trim(), "Translated · ${langOption.label}")
                         } else {
-                            onResult(fallbackPidginNormalize(cleanText, targetLanguageId), "Local format · $targetLabel")
+                            onResult(fallbackPidginNormalize(cleanText, langOption.id), "Local format · ${langOption.label}")
                         }
                     } else {
                         Log.w("ReadPilotEngine", "Translate API error $code: $rawResponse")
-                        onResult(fallbackPidginNormalize(cleanText, targetLanguageId), "Offline format · $targetLabel")
+                        onResult(fallbackPidginNormalize(cleanText, langOption.id), "Offline format · ${langOption.label}")
                     }
                 }
             } catch (e: Exception) {
                 Log.w("ReadPilotEngine", "Translate network failure", e)
                 mainHandler.post {
-                    val targetLabel = if (targetLanguageId == "pcm") "Nigerian Pidgin" else "Standard English"
-                    onResult(fallbackPidginNormalize(cleanText, targetLanguageId), "Offline format · $targetLabel")
+                    onResult(fallbackPidginNormalize(cleanText, langOption.id), "Offline format · ${langOption.label}")
                 }
             }
         }
