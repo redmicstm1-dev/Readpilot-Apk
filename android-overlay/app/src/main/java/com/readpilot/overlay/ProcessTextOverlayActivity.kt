@@ -61,7 +61,6 @@ class ProcessTextOverlayActivity : AppCompatActivity() {
         val density = resources.displayMetrics.density
         fun dp(value: Int): Int = (value * density).toInt()
 
-        // Tap outside the card to dismiss cleanly
         val backdrop = FrameLayout(this).apply {
             setOnClickListener { finish() }
         }
@@ -81,7 +80,6 @@ class ProcessTextOverlayActivity : AppCompatActivity() {
             }
         }
 
-        // Top Bar: Title + Close
         val topRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -104,7 +102,6 @@ class ProcessTextOverlayActivity : AppCompatActivity() {
         topRow.addView(title)
         topRow.addView(closeBtn)
 
-        // Highlighted Text Preview Pill
         val previewBox = TextView(this).apply {
             text = "“$incomingText”"
             maxLines = 3
@@ -122,35 +119,47 @@ class ProcessTextOverlayActivity : AppCompatActivity() {
             ).apply { topMargin = dp(10) }
         }
 
-        // Listen, Tone & Target Language Row
+        val personaRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(10) }
+        }
+
+        val personaSpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(
+                this@ProcessTextOverlayActivity,
+                android.R.layout.simple_spinner_dropdown_item,
+                engine.personas.map { it.second }
+            )
+            val savedPersonaIdx = engine.personas.indexOfFirst { it.first == engine.getPersonaId() }
+            if (savedPersonaIdx >= 0) setSelection(savedPersonaIdx, false)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(
+                    parent: AdapterView<*>?,
+                    view: View?,
+                    position: Int,
+                    id: Long
+                ) {
+                    val personaId = engine.personas.getOrNull(position)?.first ?: return
+                    engine.setPersonaId(personaId)
+                }
+
+                override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+            }
+        }
+        personaRow.addView(personaSpinner)
+
         val controlRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(12) }
-        }
-
-        listenBtn = Button(this).apply {
-            text = "🔊 Listen"
-            setBackgroundColor(Color.parseColor("#111113"))
-            setTextColor(Color.parseColor("#FAF9F6"))
-            setOnClickListener {
-                val textToRead = replyBox.text.toString().trim().ifEmpty { incomingText }
-                engine.toggleSpeak(textToRead) { msg -> statusText.text = msg }
-            }
-        }
-
-        val toneSpinner = Spinner(this).apply {
-            adapter = ArrayAdapter(
-                this@ProcessTextOverlayActivity,
-                android.R.layout.simple_spinner_dropdown_item,
-                engine.tones.map { it.second }
-            )
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginStart = dp(8)
-            }
+            ).apply { topMargin = dp(8) }
         }
 
         val languageSpinner = Spinner(this).apply {
@@ -163,9 +172,7 @@ class ProcessTextOverlayActivity : AppCompatActivity() {
             if (savedLangIndex >= 0) {
                 setSelection(savedLangIndex, false)
             }
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginStart = dp(6)
-            }
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
                 override fun onItemSelected(
                     parent: AdapterView<*>?,
@@ -181,11 +188,84 @@ class ProcessTextOverlayActivity : AppCompatActivity() {
             }
         }
 
-        controlRow.addView(listenBtn)
-        controlRow.addView(toneSpinner)
-        controlRow.addView(languageSpinner)
+        listenBtn = Button(this).apply {
+            text = "🔊 Listen"
+            setBackgroundColor(Color.parseColor("#111113"))
+            setTextColor(Color.parseColor("#FAF9F6"))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = dp(8) }
+            setOnClickListener {
+                val hasOutput = replyBox.text.toString().trim().isNotEmpty()
+                val textToRead = replyBox.text.toString().trim().ifEmpty { incomingText }
+                val langId = if (hasOutput) {
+                    engine.languages.getOrNull(languageSpinner.selectedItemPosition)?.first
+                } else {
+                    null
+                }
+                engine.toggleSpeak(textToRead, langId) { msg -> statusText.text = msg }
+            }
+        }
 
-        // Reply Box
+        val toneSpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(
+                this@ProcessTextOverlayActivity,
+                android.R.layout.simple_spinner_dropdown_item,
+                engine.tones.map { it.second }
+            )
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = dp(8)
+            }
+        }
+
+        controlRow.addView(languageSpinner)
+        controlRow.addView(toneSpinner)
+        controlRow.addView(listenBtn)
+
+        val intentRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(8) }
+        }
+
+        val moodInput = EditText(this).apply {
+            hint = "Mood (optional)"
+            textSize = 12f
+            singleLine = true
+            setTextColor(Color.parseColor("#111113"))
+            setHintTextColor(Color.parseColor("#71717A"))
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            background = GradientDrawable().apply {
+                setColor(Color.WHITE)
+                cornerRadius = dp(10).toFloat()
+                setStroke(dp(1), Color.parseColor("#D4D4D8"))
+            }
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+
+        val goalInput = EditText(this).apply {
+            hint = "Goal (optional)"
+            textSize = 12f
+            singleLine = true
+            setTextColor(Color.parseColor("#111113"))
+            setHintTextColor(Color.parseColor("#71717A"))
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            background = GradientDrawable().apply {
+                setColor(Color.WHITE)
+                cornerRadius = dp(10).toFloat()
+                setStroke(dp(1), Color.parseColor("#D4D4D8"))
+            }
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = dp(8)
+            }
+        }
+
+        intentRow.addView(moodInput)
+        intentRow.addView(goalInput)
+
         replyBox = EditText(this).apply {
             hint = "Tap 'Draft Reply' to generate a response, then 'Translate' if needed..."
             textSize = 14f
@@ -202,10 +282,9 @@ class ProcessTextOverlayActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(12) }
+            ).apply { topMargin = dp(10) }
         }
 
-        // Status Line
         statusText = TextView(this).apply {
             text = "Captured ${incomingText.length} chars · Ready"
             textSize = 12f
@@ -216,7 +295,6 @@ class ProcessTextOverlayActivity : AppCompatActivity() {
             ).apply { topMargin = dp(8) }
         }
 
-        // Bottom Action Buttons
         val actionRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.END
@@ -282,9 +360,14 @@ class ProcessTextOverlayActivity : AppCompatActivity() {
             ).apply { marginStart = dp(8) }
             setOnClickListener {
                 val toneId = engine.tones[toneSpinner.selectedItemPosition].first
+                val personaId = engine.personas.getOrNull(personaSpinner.selectedItemPosition)?.first
+                    ?: engine.getPersonaId()
                 engine.draftReply(
                     sourceText = incomingText,
                     toneId = toneId,
+                    personaId = personaId,
+                    mood = moodInput.text.toString().trim(),
+                    goal = goalInput.text.toString().trim(),
                     onLoading = { statusText.text = "Drafting human reply..." },
                     onResult = { reply, msg ->
                         if (reply != null) replyBox.setText(reply)
@@ -300,7 +383,9 @@ class ProcessTextOverlayActivity : AppCompatActivity() {
 
         card.addView(topRow)
         card.addView(previewBox)
+        card.addView(personaRow)
         card.addView(controlRow)
+        card.addView(intentRow)
         card.addView(replyBox)
         card.addView(statusText)
         card.addView(actionRow)
