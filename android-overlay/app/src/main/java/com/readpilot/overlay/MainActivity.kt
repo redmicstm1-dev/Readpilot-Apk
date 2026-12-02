@@ -22,6 +22,11 @@ import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.Locale
+import java.util.concurrent.Executors
 
 class MainActivity : AppCompatActivity() {
 
@@ -34,8 +39,13 @@ class MainActivity : AppCompatActivity() {
     private lateinit var saveBtn: Button
     private lateinit var storefrontBtn: Button
     private lateinit var planActionBtn: Button
+    private lateinit var releaseStatusText: TextView
+    private lateinit var checkReleaseBtn: Button
 
+    private val ioExecutor = Executors.newSingleThreadExecutor()
     private val storefrontUrl = "https://readpilot-pi.vercel.app"
+    private var latestApkDownloadUrl =
+        "https://github.com/redmicstm1-dev/Readpilot-Apk/releases/latest/download/readpilot-android.apk"
 
     private val paceOptions = listOf(
         0.84f to "Calm (0.84x)",
@@ -43,9 +53,50 @@ class MainActivity : AppCompatActivity() {
         1.00f to "Brisk (1.00x)"
     )
 
+    private val personaOptions = listOf(
+        "builder" to "Builder / Operator",
+        "founder" to "Founder / Lead",
+        "friend" to "Close Peer / Friend",
+        "support" to "Client / Partner"
+    )
+
     private val languageOptions = listOf(
         "pcm" to "Nigerian Pidgin",
-        "en" to "English"
+        "en" to "English",
+        "ig" to "Igbo",
+        "ha" to "Hausa",
+        "yo" to "Yoruba",
+        "es" to "Spanish",
+        "fr" to "French",
+        "pt" to "Portuguese",
+        "ar" to "Arabic",
+        "de" to "German",
+        "zh" to "Chinese (Simplified)",
+        "zh-TW" to "Chinese (Traditional)",
+        "ja" to "Japanese",
+        "ko" to "Korean",
+        "hi" to "Hindi",
+        "sw" to "Swahili",
+        "ru" to "Russian",
+        "it" to "Italian",
+        "nl" to "Dutch",
+        "tr" to "Turkish",
+        "vi" to "Vietnamese",
+        "th" to "Thai",
+        "id" to "Indonesian",
+        "ms" to "Malay",
+        "bn" to "Bengali",
+        "ta" to "Tamil",
+        "te" to "Telugu",
+        "mr" to "Marathi",
+        "ur" to "Urdu",
+        "fa" to "Persian",
+        "pl" to "Polish",
+        "uk" to "Ukrainian",
+        "ro" to "Romanian",
+        "el" to "Greek",
+        "he" to "Hebrew",
+        "am" to "Amharic"
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -99,7 +150,7 @@ class MainActivity : AppCompatActivity() {
         val subtitle = TextView(this).apply {
             text = "Zero background tracking. ReadPilot only processes text you explicitly highlight or copy.\n\n" +
                 "• Highlight Menu (Works Everywhere): Highlight text in any app and tap 'ReadPilot' next to Copy.\n" +
-                "• Floating Bubble (Optional): Enable the edge bubble below for one-tap clipboard reading & replies."
+                "• Floating Bubble (Optional): Enable the edge bubble below for one-tap listening, 36-language translation & replies."
             textSize = 14f
             setTextColor(Color.parseColor("#52525B"))
             setPadding(0, 0, 0, dp(20))
@@ -201,6 +252,7 @@ class MainActivity : AppCompatActivity() {
         byokCard.addView(keyInput)
         byokCard.addView(saveBtn)
 
+        // Voice Pace, Draft Guide & Translation Default Card
         val voicePrefsCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14), dp(14), dp(14), dp(14))
@@ -216,7 +268,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val voicePrefsTitle = TextView(this).apply {
-            text = "Voice Pace & Translation Default"
+            text = "Voice Pace, Draft Guide & Translation"
             textSize = 14f
             setTextColor(Color.parseColor("#111113"))
         }
@@ -253,6 +305,44 @@ class MainActivity : AppCompatActivity() {
                 ) {
                     val rate = paceOptions.getOrNull(position)?.first ?: return
                     prefs.edit().putFloat("speech_rate", rate.coerceIn(0.65f, 1.30f)).apply()
+                    refreshUiState()
+                }
+
+                override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+            }
+        }
+
+        val personaLabel = TextView(this).apply {
+            text = "Default Draft Guide (Personification)"
+            textSize = 12f
+            setTextColor(Color.parseColor("#52525B"))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(10) }
+        }
+
+        val savedPersona = prefs.getString("persona_id", "builder") ?: "builder"
+        val personaSpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(
+                this@MainActivity,
+                android.R.layout.simple_spinner_dropdown_item,
+                personaOptions.map { it.second }
+            )
+            val matchedPersonaIndex = personaOptions.indexOfFirst { it.first == savedPersona }
+            if (matchedPersonaIndex >= 0) {
+                setSelection(matchedPersonaIndex, false)
+            }
+            onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(
+                    parent: AdapterView<*>?,
+                    view: View?,
+                    position: Int,
+                    id: Long
+                ) {
+                    val personaId = personaOptions.getOrNull(position)?.first ?: return
+                    prefs.edit().putString("persona_id", personaId).apply()
+                    refreshUiState()
                 }
 
                 override fun onNothingSelected(parent: AdapterView<*>?) = Unit
@@ -260,7 +350,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val langLabel = TextView(this).apply {
-            text = "Default Translate Language"
+            text = "Default Translate Language (36 Supported)"
             textSize = 12f
             setTextColor(Color.parseColor("#52525B"))
             layoutParams = LinearLayout.LayoutParams(
@@ -289,6 +379,7 @@ class MainActivity : AppCompatActivity() {
                 ) {
                     val langId = languageOptions.getOrNull(position)?.first ?: return
                     prefs.edit().putString("target_language", langId).apply()
+                    refreshUiState()
                 }
 
                 override fun onNothingSelected(parent: AdapterView<*>?) = Unit
@@ -298,8 +389,45 @@ class MainActivity : AppCompatActivity() {
         voicePrefsCard.addView(voicePrefsTitle)
         voicePrefsCard.addView(paceLabel)
         voicePrefsCard.addView(paceSpinner)
+        voicePrefsCard.addView(personaLabel)
+        voicePrefsCard.addView(personaSpinner)
         voicePrefsCard.addView(langLabel)
         voicePrefsCard.addView(languageSpinner)
+
+        // Release Watcher Card
+        val releaseCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+            background = GradientDrawable().apply {
+                setColor(Color.WHITE)
+                cornerRadius = dp(12).toFloat()
+                setStroke(dp(1), Color.parseColor("#E4E4E7"))
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(16) }
+        }
+
+        releaseStatusText = TextView(this).apply {
+            text = "APK Releases: Tap to check latest GitHub build"
+            textSize = 12f
+            setTextColor(Color.parseColor("#52525B"))
+        }
+
+        checkReleaseBtn = Button(this).apply {
+            text = "Check Latest APK Build"
+            setBackgroundColor(Color.parseColor("#27272A"))
+            setTextColor(Color.parseColor("#FAF9F6"))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(8) }
+            setOnClickListener { checkLatestApkRelease() }
+        }
+
+        releaseCard.addView(releaseStatusText)
+        releaseCard.addView(checkReleaseBtn)
 
         bubbleBtn = Button(this).apply {
             setBackgroundColor(Color.parseColor("#E15A32"))
@@ -327,6 +455,7 @@ class MainActivity : AppCompatActivity() {
         root.addView(subtitle)
         root.addView(byokCard)
         root.addView(voicePrefsCard)
+        root.addView(releaseCard)
         root.addView(bubbleBtn)
         root.addView(statusHint)
         scrollView.addView(root)
@@ -345,6 +474,11 @@ class MainActivity : AppCompatActivity() {
         refreshUiState()
     }
 
+    override fun onDestroy() {
+        ioExecutor.shutdownNow()
+        super.onDestroy()
+    }
+
     private fun handleIncomingDeepLink(intent: Intent?) {
         val uri = intent?.data ?: return
         val host = uri.host.orEmpty()
@@ -357,8 +491,49 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openWebStorefront() {
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(storefrontUrl))
-        startActivity(intent)
+        val isPaid = prefs.getBoolean("is_paid_plan", false)
+        val targetUrl = if (isPaid) {
+            "$storefrontUrl/?source=android&plan=paid"
+        } else {
+            "$storefrontUrl/?source=android"
+        }
+        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)))
+    }
+
+    private fun checkLatestApkRelease() {
+        releaseStatusText.text = "Checking latest GitHub release..."
+        ioExecutor.execute {
+            try {
+                val url = URL("$storefrontUrl/api/app-release")
+                val conn = (url.openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 12_000
+                    readTimeout = 12_000
+                }
+                val code = conn.responseCode
+                val raw = if (code in 200..299) {
+                    conn.inputStream.bufferedReader().use { it.readText() }
+                } else {
+                    ""
+                }
+                val json = if (raw.isNotBlank()) JSONObject(raw) else JSONObject()
+                val version = json.optString("version", "latest")
+                val title = json.optString("title", "ReadPilot Android Build")
+                val downloadUrl = json.optString("downloadUrl", latestApkDownloadUrl)
+                    .ifBlank { latestApkDownloadUrl }
+                latestApkDownloadUrl = downloadUrl
+
+                runOnUiThread {
+                    releaseStatusText.text = "Latest build: $version ($title) — ready to download."
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(downloadUrl)))
+                }
+            } catch (_: Exception) {
+                runOnUiThread {
+                    releaseStatusText.text = "Could not check release metadata — opening latest APK link."
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(latestApkDownloadUrl)))
+                }
+            }
+        }
     }
 
     private fun handlePlanActivationOrSwitch() {
@@ -482,8 +657,12 @@ class MainActivity : AppCompatActivity() {
         }
 
         val currentRate = prefs.getFloat("speech_rate", 0.90f)
+        val currentPersonaId = prefs.getString("persona_id", "builder") ?: "builder"
+        val currentPersonaLabel = personaOptions.firstOrNull { it.first == currentPersonaId }?.second
+            ?: "Builder / Operator"
         val currentLangId = prefs.getString("target_language", "pcm") ?: "pcm"
-        val currentLangLabel = languageOptions.firstOrNull { it.first == currentLangId }?.second ?: "Nigerian Pidgin"
+        val currentLangLabel = languageOptions.firstOrNull { it.first == currentLangId }?.second
+            ?: "Nigerian Pidgin"
 
         statusHint.text = "Highlight Menu ('ReadPilot' next to Copy): Active everywhere\n" +
             (if (FloatingBubbleService.isRunning) {
@@ -491,6 +670,7 @@ class MainActivity : AppCompatActivity() {
             } else {
                 "Floating Edge Bubble: Off (Optional)\n"
             }) +
-            "Voice Pace: ${String.format(java.util.Locale.US, "%.2fx", currentRate)} · Translate: $currentLangLabel · ${if (isPaid) "Paid" else "Free"}"
+            "Guide: $currentPersonaLabel · Pace: ${String.format(Locale.US, "%.2fx", currentRate)}\n" +
+            "Translate: $currentLangLabel · ${if (isPaid) "Paid" else "Free"}"
     }
 }
