@@ -3,6 +3,8 @@
     <style name="Theme.ReadPilotOverlay" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="colorPrimary">#E15A32</item>
         <item name="android:colorBackground">#FAF9F6</item>
+        <item name="android:statusBarColor">#FAF9F6</item>
+        <item name="android:navigationBarColor">#FAF9F6</item>
     </style>
 
     <style name="Theme.ReadPilotTransparent" parent="Theme.Material3.DayNight.NoActionBar">
@@ -10,6 +12,8 @@
         <item name="android:windowBackground">@android:color/transparent</item>
         <item name="android:windowContentOverlay">@null</item>
         <item name="android:windowNoTitle">true</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:backgroundDimEnabled">true</item>
         <item name="android:backgroundDimAmount">0.35</item>
     </style>
