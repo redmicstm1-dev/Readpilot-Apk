@@ -268,7 +268,7 @@ class FloatingBubbleService : Service() {
             setTextColor(Color.parseColor("#111113"))
             setHintTextColor(Color.parseColor("#71717A"))
             textSize = 12f
-            singleLine = true
+            maxLines = 1
             setBackgroundColor(Color.WHITE)
             setPadding(dp(8), dp(6), dp(8), dp(6))
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -279,7 +279,7 @@ class FloatingBubbleService : Service() {
             setTextColor(Color.parseColor("#111113"))
             setHintTextColor(Color.parseColor("#71717A"))
             textSize = 12f
-            singleLine = true
+            maxLines = 1
             setBackgroundColor(Color.WHITE)
             setPadding(dp(8), dp(6), dp(8), dp(6))
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
