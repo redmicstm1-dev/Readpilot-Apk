@@ -234,7 +234,7 @@ class ProcessTextOverlayActivity : AppCompatActivity() {
         val moodInput = EditText(this).apply {
             hint = "Mood (optional)"
             textSize = 12f
-            singleLine = true
+            maxLines = 1
             setTextColor(Color.parseColor("#111113"))
             setHintTextColor(Color.parseColor("#71717A"))
             setPadding(dp(10), dp(8), dp(10), dp(8))
@@ -249,7 +249,7 @@ class ProcessTextOverlayActivity : AppCompatActivity() {
         val goalInput = EditText(this).apply {
             hint = "Goal (optional)"
             textSize = 12f
-            singleLine = true
+            maxLines = 1
             setTextColor(Color.parseColor("#111113"))
             setHintTextColor(Color.parseColor("#71717A"))
             setPadding(dp(10), dp(8), dp(10), dp(8))
