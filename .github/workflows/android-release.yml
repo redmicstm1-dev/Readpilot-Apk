@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Version tag (e.g. v1.0.0)'
+        description: 'Version tag (e.g. v1.0.1)'
         required: true
-        default: 'v1.0.0'
+        default: 'v1.0.1'
       notes:
         description: 'What changed in this build?'
         required: false
@@ -39,20 +39,54 @@ jobs:
       - name: Assemble Debug APK
         run: gradle assembleDebug --stacktrace
 
-      - name: Rename APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk ../readpilot-android.apk
+      - name: Stage APK as readpilot-android.apk
+        run: |
+          APK_SOURCE="app/build/outputs/apk/debug/app-debug.apk"
+          if [ ! -f "$APK_SOURCE" ]; then
+            echo "Expected APK not found at $APK_SOURCE"
+            exit 1
+          fi
+          cp "$APK_SOURCE" "../readpilot-android.apk"
+
+      - name: Upload APK build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: readpilot-android-apk
+          path: readpilot-android.apk
+          if-no-files-found: error
 
       - name: Create or update GitHub Release
+        id: release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
           NOTES: ${{ inputs.notes }}
         run: |
+          PUBLISHED_TAG="$TAG"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "../readpilot-android.apk#readpilot-android.apk" --clobber
-            gh release edit "$TAG" --notes "$NOTES"
+            if ! gh release upload "$TAG" "../readpilot-android.apk#readpilot-android.apk" --clobber; then
+              PUBLISHED_TAG="${TAG}-build${GITHUB_RUN_NUMBER}"
+              echo "Target release $TAG cannot be overwritten; publishing as $PUBLISHED_TAG"
+              gh release create "$PUBLISHED_TAG" "../readpilot-android.apk#readpilot-android.apk" \
+                --title "ReadPilot ${PUBLISHED_TAG}" \
+                --notes "$NOTES"
+            else
+              gh release edit "$TAG" --notes "$NOTES"
+            fi
           else
             gh release create "$TAG" "../readpilot-android.apk#readpilot-android.apk" \
               --title "ReadPilot ${TAG}" \
               --notes "$NOTES"
           fi
+          echo "published_tag=$PUBLISHED_TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Write release summary
+        env:
+          PUBLISHED_TAG: ${{ steps.release.outputs.published_tag }}
+        run: |
+          {
+            echo "### ReadPilot Android Release Ready"
+            echo "- **Published Tag:** \`${PUBLISHED_TAG}\`"
+            echo "- **Asset:** \`readpilot-android.apk\`"
+            echo "- **Releases Page:** https://github.com/${{ github.repository }}/releases"
+          } >> "$GITHUB_STEP_SUMMARY"
